@@ -1145,14 +1145,9 @@ def generate_ai_profile_output(student: dict, analysis: dict, fallback: dict) ->
 {json.dumps(compact, ensure_ascii=False, cls=DecimalEncoder)}
 """
     try:
-        from openai import OpenAI
-        from config.config import Config
+        from .ai_model_config import get_module_llm_client
 
-        client = OpenAI(
-            api_key=Config().get_config("bailian_token", "token.yaml"),
-            base_url="https://coding.dashscope.aliyuncs.com/v1",
-            timeout=20,
-        )
+        client = get_module_llm_client('profile_generate', timeout=20)
         completion = client.chat.completions.create(
             model=get_current_model('profile_generate'),
             messages=[

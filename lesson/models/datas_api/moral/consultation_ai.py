@@ -8,10 +8,8 @@ AI诊疗核心 AI 调用模块
 import logging
 from datetime import datetime
 from typing import Optional, Dict, List
-from openai import OpenAI
 
-from config.config import Config
-from .ai_model_config import get_current_model
+from .ai_model_config import get_current_model, get_module_llm_client
 from .consultation_prompts import (
     SYSTEM_PROMPTS,
     FIRST_ANALYSIS_PROMPTS,
@@ -47,11 +45,7 @@ def call_ai_model(
         AI 生成的回复内容
     """
     try:
-        client = OpenAI(
-            api_key=Config().get_config("bailian_token", "token.yaml"),
-            base_url="https://coding.dashscope.aliyuncs.com/v1",
-            timeout=90,  # 增加超时时间
-        )
+        client = get_module_llm_client('ai_diagnosis', timeout=90)  # 增加超时时间
         completion = client.chat.completions.create(
             model=get_current_model('ai_diagnosis'),
             messages=[

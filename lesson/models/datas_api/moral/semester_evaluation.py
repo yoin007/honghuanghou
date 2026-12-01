@@ -424,15 +424,10 @@ def build_evaluation_user_prompt(
 
 def call_ai_for_evaluation(prompt: str, system_prompt: str) -> dict:
     """调用大模型生成学期末评价总结"""
-    from openai import OpenAI
-    from config.config import Config
+    from .ai_model_config import get_module_llm_client
 
     try:
-        client = OpenAI(
-            api_key=Config().get_config("bailian_token", "token.yaml"),
-            base_url="https://coding.dashscope.aliyuncs.com/v1",
-            timeout=60,  # 增加超时时间
-        )
+        client = get_module_llm_client('semester_evaluation', timeout=60)  # 增加超时时间
         completion = client.chat.completions.create(
             model=get_current_model('semester_evaluation'),
             messages=[

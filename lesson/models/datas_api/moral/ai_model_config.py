@@ -11,6 +11,8 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from config.llm_config import ACTIVE_LLM_PROVIDER, AVAILABLE_MODELS, get_llm_client
+
 from .api_permission import require_configured_api_permission
 from .base import get_moral_db, require_permission
 from models.datas_api.auth import User, get_current_user
@@ -22,33 +24,26 @@ API_AI_CONFIG = "/api/moral/ai-model-config"
 
 
 # =============================================================================
-# 可用模型列表
+# 可用模型列表已迁移至 config/llm_config.py 的 AVAILABLE_MODELS（与厂商配置集中维护）
 # =============================================================================
 
-AVAILABLE_MODELS = {
-    "千问": [
-        {"name": "qwen3.6-plus", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
-        {"name": "qwen3.5-plus", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
-        {"name": "qwen3-max-2026-01-23", "capabilities": ["文本生成", "深度思考"]},
-        {"name": "qwen3-coder-next", "capabilities": ["文本生成"]},
-        {"name": "qwen3-coder-plus", "capabilities": ["文本生成"]},
-    ],
-    "智谱": [
-        {"name": "glm-4.7-flash", "capabilities": ["文本生成", "快速响应"]},
-        {"name": "glm-4.7", "capabilities": ["文本生成", "深度思考"]},
-        {"name": "glm-5", "capabilities": ["文本生成", "深度思考"]},
-    ],
-    "Kimi": [
-        {"name": "kimi-k2.5", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
-    ],
-    "MiniMax": [
-        {"name": "MiniMax-M2.5", "capabilities": ["文本生成", "深度思考"]},
-    ],
-    "DeepSeek": [
-        {"name": "deepseek-v4-pro", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
-        {"name": "deepseek-v4-flash", "capabilities": ["文本生成", "快速响应"]},
-    ],
-}
+
+# =============================================================================
+# 数据库迁移：为 ai_model_config 增加 provider 列（幂等）
+# =============================================================================
+
+def _ensure_provider_column():
+    try:
+        with get_moral_db() as db:
+            cols = db.query_all("PRAGMA table_info(ai_model_config)")
+            if cols and not any(c["name"] == "provider" for c in cols):
+                db.execute("ALTER TABLE ai_model_config ADD COLUMN provider TEXT DEFAULT ''")
+                logger.info("已为 ai_model_config 表新增 provider 列")
+    except Exception as e:
+        logger.warning(f"检查/新增 ai_model_config.provider 列失败: {e}")
+
+
+_ensure_provider_column()
 
 
 # =============================================================================
@@ -63,6 +58,7 @@ class ModelConfigResponse(BaseModel):
     module_name: str
     display_name: str
     current_model: str
+    provider: Optional[str]
     description: Optional[str]
     updated_at: Optional[str]
     updated_by: Optional[str]
@@ -79,7 +75,7 @@ async def get_all_configs(
     """获取所有模块的大模型配置"""
     with get_moral_db() as db:
         configs = db.query_all(
-            "SELECT module_name, display_name, current_model, description, updated_at, updated_by FROM ai_model_config ORDER BY module_name"
+            "SELECT module_name, display_name, current_model, provider, description, updated_at, updated_by FROM ai_model_config ORDER BY module_name"
         )
         return {"success": True, "data": configs}
 
@@ -99,12 +95,14 @@ async def update_model_config(
     user: User = Depends(require_configured_api_permission(API_AI_CONFIG, allow_missing=False))
 ):
     """更新指定模块的大模型配置"""
-    # 验证模型名称是否在可用列表中
-    all_models = []
-    for vendor_models in AVAILABLE_MODELS.values():
-        all_models.extend([m["name"] for m in vendor_models])
+    # 校验模型并解析其所属厂商组对应的 provider
+    provider = ""
+    for vendor_info in AVAILABLE_MODELS.values():
+        if any(m["name"] == update.current_model for m in vendor_info["models"]):
+            provider = vendor_info["provider"]
+            break
 
-    if update.current_model not in all_models:
+    if not provider:
         raise HTTPException(400, f"模型 {update.current_model} 不在可用列表中")
 
     with get_moral_db() as db:
@@ -116,14 +114,14 @@ async def update_model_config(
         if not existing:
             raise HTTPException(404, f"模块 {module_name} 不存在")
 
-        # 更新配置
+        # 更新配置（模型 + 该模型所属厂商）
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         db.execute(
-            "UPDATE ai_model_config SET current_model = ?, updated_at = ?, updated_by = ? WHERE module_name = ?",
-            (update.current_model, now, user.username, module_name)
+            "UPDATE ai_model_config SET current_model = ?, provider = ?, updated_at = ?, updated_by = ? WHERE module_name = ?",
+            (update.current_model, provider, now, user.username, module_name)
         )
 
-        logger.info(f"大模型配置已更新: {module_name} → {update.current_model} (by {user.username})")
+        logger.info(f"大模型配置已更新: {module_name} → {update.current_model} ({provider}) (by {user.username})")
 
         return {"success": True, "message": f"已将 {module_name} 的模型更新为 {update.current_model}"}
 
@@ -182,3 +180,46 @@ def get_current_model(module_name: str, default: str = "kimi-k2.5") -> str:
         logger.warning(f"读取大模型配置失败 ({module_name}): {e}")
 
     return default
+
+
+def get_current_provider(module_name: str) -> str:
+    """
+    从数据库读取指定模块当前配置的大模型厂商（LLM_PROVIDERS 中的键）
+
+    未配置或读取失败时回退到全局 ACTIVE_LLM_PROVIDER。
+
+    Args:
+        module_name: 模块名称（ai_diagnosis, profile_generate 等）
+
+    Returns:
+        当前配置的厂商标识（如 volcano / bailian / zhipu）
+    """
+    try:
+        with get_moral_db() as db:
+            config = db.query_one(
+                "SELECT provider FROM ai_model_config WHERE module_name = ?",
+                (module_name,)
+            )
+            if config and config["provider"]:
+                return config["provider"]
+    except Exception as e:
+        logger.warning(f"读取大模型厂商配置失败 ({module_name}): {e}")
+
+    return ACTIVE_LLM_PROVIDER
+
+
+def get_module_llm_client(module_name: str, timeout=None):
+    """
+    获取指定模块专属的大模型客户端
+
+    厂商按模块在「大模型配置」中的 provider 配置决定（未配置则回退全局厂商），
+    模型名由调用方通过 get_current_model(module_name) 获取。
+
+    Args:
+        module_name: 模块名称
+        timeout: 请求超时时间（秒）
+
+    Returns:
+        配置好 api_key 与 base_url 的 OpenAI 兼容客户端
+    """
+    return get_llm_client(timeout=timeout, provider=get_current_provider(module_name))

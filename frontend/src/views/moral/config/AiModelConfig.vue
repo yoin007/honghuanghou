@@ -17,6 +17,12 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="provider" label="当前厂商" width="130">
+          <template #default="{ row }">
+            <el-tag v-if="row.provider" type="info" effect="plain">{{ providerLabel(row.provider) }}</el-tag>
+            <el-tag v-else type="warning" effect="plain">跟随全局</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="description" label="功能说明" min-width="200" />
         <el-table-column prop="updated_at" label="更新时间" width="180" />
         <el-table-column prop="updated_by" label="更新人" width="100" />
@@ -46,6 +52,11 @@
             style="width: 100%"
             filterable
           />
+        </el-form-item>
+        <el-form-item label="所属厂商">
+          <el-tag :type="selectedAiVendor ? 'info' : 'warning'" effect="plain">
+            {{ selectedAiVendor ? selectedAiVendor : '跟随全局厂商配置' }}
+          </el-tag>
         </el-form-item>
         <el-form-item label="模型能力">
           <el-tag v-for="cap in selectedAiModelCapabilities" :key="cap" size="small" style="margin-right: 8px">
@@ -85,10 +96,22 @@ const aiEditForm = ref({
   selected_model: ''
 })
 
+// 厂商标识 → 显示名
+const PROVIDER_LABELS = {
+  volcano: '火山引擎(方舟)',
+  bailian: '阿里百炼',
+  zhipu: '智谱',
+  deepseek: 'DeepSeek',
+  moonshot: 'Moonshot'
+}
+
+const providerLabel = (provider) => PROVIDER_LABELS[provider] || provider
+
 const aiModelOptions = computed(() => {
-  return Object.entries(aiAvailableModels.value).map(([vendor, models]) => ({
+  return Object.entries(aiAvailableModels.value).map(([vendor, info]) => ({
     name: vendor,
-    models: models.map(m => ({
+    provider: info.provider,
+    models: (info.models || []).map(m => ({
       name: m.name,
       label: m.name,
       value: m.name,
@@ -97,16 +120,29 @@ const aiModelOptions = computed(() => {
   }))
 })
 
+// 当前所选模型所属的厂商组（含 provider 说明）
+const selectedAiVendor = computed(() => {
+  if (!aiEditForm.value.selected_model) return ''
+  for (const [vendor, info] of Object.entries(aiAvailableModels.value)) {
+    if ((info.models || []).some(m => m.name === aiEditForm.value.selected_model)) {
+      const label = providerLabel(info.provider)
+      return label === vendor ? vendor : `${vendor}（${label}）`
+    }
+  }
+  return ''
+})
+
 const selectedAiModelCapabilities = computed(() => {
   if (!aiEditForm.value.selected_model) return []
-  for (const models of Object.values(aiAvailableModels.value)) {
-    const model = models.find(m => m.name === aiEditForm.value.selected_model)
+  for (const info of Object.values(aiAvailableModels.value)) {
+    const model = (info.models || []).find(m => m.name === aiEditForm.value.selected_model)
     if (model) return model.capabilities
   }
   return []
 })
 
 const getModelTagType = (modelName) => {
+  if (modelName.startsWith('doubao')) return 'danger'
   if (modelName.startsWith('qwen')) return 'primary'
   if (modelName.startsWith('glm')) return 'success'
   if (modelName.startsWith('kimi')) return 'warning'

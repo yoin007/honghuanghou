@@ -2,10 +2,8 @@
 # @Time     : 2025/5/28 19:57
 # @Author   : Tech_T
 
-from openai import OpenAI
-from zai import ZhipuAiClient
 from config.config import Config
-from models.datas_api.moral.ai_model_config import get_current_model
+from models.datas_api.moral.ai_model_config import get_current_model, get_module_llm_client
 import datetime
 import os
 import time
@@ -17,16 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 class ZPAI:
-    def __init__(self):
-        self.api_key = Config().get_config("zp_token", "token.yaml")
-
     def ai_remind_text(self, text):
         now = datetime.datetime.now().strftime("%H:%M:%S")
         today = datetime.datetime.now().strftime("%Y%m%d")
         week_day = int(datetime.datetime.now().weekday()) + 1
         propmt = f"{text}\n把上面这句话按照下面的指定格式的字符串返回给我，请只返回格式化的字符串，不要其他内容。\n指定格式:定时-提醒日期和时间-提醒内容\n提醒日期和时间的格式为:YYYYMMDD HH:MM:SS\n当前日期是{today},当前时间是{now}，本周的第{str(week_day)}天，请以当前日期和当前时间正确计算提醒日期和时间，尤其是关于星期(周几)的计算(每周从周1开始，一周7天)"
 
-        client = ZhipuAiClient(api_key=self.api_key)
+        client = get_module_llm_client('remind_ai', timeout=60)
 
         response = client.chat.completions.create(
             model=get_current_model('remind_ai'),
@@ -276,7 +271,7 @@ def ju_pai(words):
 
 def bailian_req(question):
     try:
-        client = ZhipuAiClient(api_key=Config().get_config("zp_token", "token.yaml"))
+        client = get_module_llm_client('bailian_general', timeout=120)
 
         response = client.chat.completions.create(
             model=get_current_model('bailian_general'),
@@ -284,8 +279,10 @@ def bailian_req(question):
                 {"role": "system", "content": "你是一个有帮助的助手，需要提供精准、高效且富有洞察力的回应，随时准备协助用户处理各种任务与问题。"},
                 {"role": "user", "content": question},
             ],
-            thinking={
-                "type": "enabled",
+            extra_body={
+                "thinking": {
+                    "type": "enabled",
+                },
             },
             max_tokens=65536,
             temperature=1.0,
