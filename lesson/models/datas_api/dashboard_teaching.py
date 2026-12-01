@@ -100,8 +100,7 @@ def schedule_files_for_range(lesson: Lesson, start_date: date, end_date: date) -
     Returns:
         List of dicts with path/monday/file_name.
     """
-    files = []
-    seen = set()
+    files_by_monday: Dict[date, Dict[str, object]] = {}
     for month_key in month_keys_for_range(start_date, end_date):
         schedule_dir = os.path.join(lesson.lesson_dir, month_key, "class_schedule")
         if not os.path.isdir(schedule_dir):
@@ -116,11 +115,12 @@ def schedule_files_for_range(lesson: Lesson, start_date: date, end_date: date) -
             if sunday < start_date or monday > end_date:
                 continue
             file_path = os.path.join(schedule_dir, file_name)
-            if file_path in seen:
-                continue
-            seen.add(file_path)
-            files.append({"path": file_path, "monday": monday, "file_name": file_name})
-    return sorted(files, key=lambda item: (item["monday"], item["file_name"]))
+            # 同一周可能因跨月被上传到多个月份目录（周中调课还会重传），
+            # 一周只取一份生效课表：保留修改时间最新的文件
+            existing = files_by_monday.get(monday)
+            if existing is None or os.path.getmtime(file_path) > os.path.getmtime(existing["path"]):
+                files_by_monday[monday] = {"path": file_path, "monday": monday, "file_name": file_name}
+    return sorted(files_by_monday.values(), key=lambda item: (item["monday"], item["file_name"]))
 
 
 def format_week_schedule_file(lesson: Lesson, file_path: str, monday: date) -> pd.DataFrame:
