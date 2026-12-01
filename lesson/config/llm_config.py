@@ -63,11 +63,11 @@ AVAILABLE_MODELS = {
     "火山(豆包)": {
         "provider": "volcano",
         "models": [
-            {"name": "doubao-seed-1.6", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
-            {"name": "doubao-seed-1.6-flash", "capabilities": ["文本生成", "快速响应", "深度思考"]},
-            {"name": "doubao-1.5-pro-32k", "capabilities": ["文本生成"]},
-            {"name": "doubao-pro-32k", "capabilities": ["文本生成"]},
-            {"name": "deepseek-v3-1", "capabilities": ["文本生成", "深度思考"]},
+            {"name": "glm-5.3-flash", "capabilities": ["文本生成", "深度思考"]},
+            {"name": "deepseek-v4.1-flash", "capabilities": ["文本生成", "快速响应", "深度思考"]},
+            {"name": "kimi-k2.8-preview", "capabilities": ["文本生成", "深度思考", "视觉理解"]},
+            {"name": "glm-5.4", "capabilities": ["文本生成"]},
+            {"name": "doubao-seed-2.1-lite", "capabilities": ["文本生成", "深度思考", "视频生成"]},
         ],
     },
     "千问(百炼)": {
@@ -86,8 +86,8 @@ AVAILABLE_MODELS = {
         "provider": "zhipu",
         "models": [
             {"name": "glm-4.7-flash", "capabilities": ["文本生成", "快速响应"]},
-            {"name": "glm-4.7", "capabilities": ["文本生成", "深度思考"]},
-            {"name": "glm-5", "capabilities": ["文本生成", "深度思考"]},
+            {"name": "glm-5.3-flash", "capabilities": ["文本生成", "深度思考"]},
+            {"name": "glm-5.3", "capabilities": ["文本生成", "深度思考"]},
         ],
     },
     "DeepSeek": {
